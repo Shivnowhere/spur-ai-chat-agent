@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GadgetHub Support | Live Chat</title>
+    <!-- Tailwind CSS (Styling ke liye) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Marked.js (Markdown format to safe HTML) -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    
+    <style>
+        /* Custom scrollbar */
+        #chat-window::-webkit-scrollbar { width: 6px; }
+        #chat-window::-webkit-scrollbar-track { background: transparent; }
+        #chat-window::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 10px; }
+        
+        .typing-dot {
+            animation: typing 1.4s infinite ease-in-out both;
+        }
+        .typing-dot:nth-child(1) { animation-delay: -0.32s; }
+        .typing-dot:nth-child(2) { animation-delay: -0.16s; }
+        
+        @keyframes typing {
+            0%, 80%, 100% { transform: scale(0); }
+            40% { transform: scale(1); }
+        }
+
+        /* CSS for proper AI message formatting/display. */
+        .prose p { margin-bottom: 0.5rem; }
+        .prose p:last-child { margin-bottom: 0; }
+        .prose ul { list-style-type: disc; padding-left: 1.5rem; margin-bottom: 0.5rem; }
+        .prose strong { font-weight: 600; color: inherit; }
+    </style>
+</head>
+<body class="bg-gray-100 h-screen flex flex-col items-center justify-center p-4">
+
+    <!-- Chat Widget Container -->
+    <div class="bg-white w-full max-w-lg rounded-2xl shadow-xl flex flex-col h-[85vh] overflow-hidden border border-gray-200">
+        
+        <!-- Header -->
+        <div class="bg-blue-600 text-white p-4 flex items-center justify-between shrink-0">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-white rounded-full flex items-center justify-center text-blue-600">
+                    <i class="ph-fill ph-headset text-2xl"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg leading-tight">GadgetHub Support</h1>
+                    <p class="text-blue-100 text-xs flex items-center gap-1">
+                        <span class="w-2 h-2 rounded-full bg-green-400 inline-block"></span>
+                        Online
+                    </p>
+                </div>
+            </div>
+            <button onclick="clearSession()" class="text-blue-100 hover:text-white transition-colors" title="Chat Reset Karein">
+                <i class="ph ph-arrow-counter-clockwise text-xl"></i>
+            </button>
+        </div>
+
+        <!-- Chat Area -->
+        <div id="chat-window" class="flex-1 p-4 overflow-y-auto flex flex-col gap-4 bg-gray-50">
+            <!-- Welcome Message -->
+            <div class="flex gap-3 max-w-[85%]">
+                <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+                    <i class="ph-fill ph-robot text-lg"></i>
+                </div>
+                <div class="bg-white p-3 rounded-2xl rounded-tl-none shadow-sm text-sm text-gray-700 border border-gray-100 prose">
+                    <p>Hello! 👋 I am GadgetHub's virtual assistant.</p>
+                    <p>How can I help you today with your tech needs or orders?</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Input Area -->
+        <div class="p-3 bg-white border-t border-gray-100 shrink-0">
+            <form id="chat-form" class="flex items-end gap-2 relative">
+                <textarea 
+                    id="message-input"
+                    rows="1"
+                    placeholder="Type here..." 
+                    class="w-full bg-gray-100 border-transparent focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-200 rounded-xl px-4 py-3 text-sm resize-none outline-none transition-all max-h-32"
+                    oninput="this.style.height = ''; this.style.height = this.scrollHeight + 'px'"
+                ></textarea>
+                <button 
+                    type="submit" 
+                    id="submit-btn"
+                    class="bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 disabled:cursor-not-allowed text-white p-3 rounded-xl transition-colors flex items-center justify-center shrink-0 w-12 h-12"
+                >
+                    <i class="ph-fill ph-paper-plane-right text-lg"></i>
+                </button>
+            </form>
+            <div class="text-center mt-2">
+                <span class="text-[10px] text-gray-400">Powered by Groq</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const chatWindow = document.getElementById('chat-window');
+        const chatForm = document.getElementById('chat-form');
+        const messageInput = document.getElementById('message-input');
+        const submitBtn = document.getElementById('submit-btn');
+
+        // Managing Session ID to localStorage
+        let sessionId = localStorage.getItem('gadgethub_session_id') || null;
+
+        // Initialize: if their is any history then load it
+        window.addEventListener('DOMContentLoaded', () => {
+            if (sessionId) loadHistory();
+            
+            // press enter to submit (Shift+Enter for newline)
+            messageInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    if(!submitBtn.disabled) chatForm.dispatchEvent(new Event('submit'));
+                }
+            });
+        });
+
+        async function loadHistory() {
+            try {
+                const res = await fetch(`/api/chat/history/${sessionId}`);
+                const data = await res.json();
+                
+                if (data.history && data.history.length > 0) {
+                    chatWindow.innerHTML = ''; // remove default msg if their is a history
+                    data.history.forEach(msg => {
+                        appendMessage(msg.text, msg.sender);
+                    });
+                }
+            } catch (err) {
+                console.error("Problem loading the chat history", err);
+            }
+        }
+
+        // Properly display messages in the UI.
+        function appendMessage(text, sender) {
+            const isUser = sender === 'user';
+            
+            const wrapper = document.createElement('div');
+            wrapper.className = `flex gap-3 max-w-[85%] animate-fade-in ${isUser ? 'ml-auto flex-row-reverse' : ''}`;
+            
+            const avatar = document.createElement('div');
+            avatar.className = `w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                isUser ? 'bg-blue-600 text-white' : 'bg-blue-100 text-blue-600'
+            }`;
+            avatar.innerHTML = isUser ? '<i class="ph-fill ph-user text-sm"></i>' : '<i class="ph-fill ph-robot text-lg"></i>';
+
+            const bubble = document.createElement('div');
+            const safeHTML = marked.parse(text); // markdown to HTML
+            
+            bubble.className = `p-3 rounded-2xl shadow-sm text-sm border prose ${
+                isUser 
+                ? 'bg-blue-600 text-white rounded-tr-none border-blue-700' 
+                : 'bg-white text-gray-700 rounded-tl-none border-gray-100'
+            }`;
+            bubble.innerHTML = isUser ? escapeHTML(text) : safeHTML; 
+
+            if (isUser) bubble.style.color = 'white';
+
+            wrapper.appendChild(avatar);
+            wrapper.appendChild(bubble);
+            chatWindow.appendChild(wrapper);
+            
+            scrollToBottom();
+        }
+
+        function appendTypingIndicator() {
+            const id = 'typing-' + Date.now();
+            const wrapper = document.createElement('div');
+            wrapper.id = id;
+            wrapper.className = `flex gap-3 max-w-[85%] transition-opacity duration-300`;
+            
+            wrapper.innerHTML = `
+                <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+                    <i class="ph-fill ph-robot text-lg"></i>
+                </div>
+                <div class="bg-white p-4 rounded-2xl rounded-tl-none shadow-sm border border-gray-100 flex items-center gap-1">
+                    <div class="w-2 h-2 bg-gray-400 rounded-full typing-dot"></div>
+                    <div class="w-2 h-2 bg-gray-400 rounded-full typing-dot"></div>
+                    <div class="w-2 h-2 bg-gray-400 rounded-full typing-dot"></div>
+                </div>
+            `;
+            chatWindow.appendChild(wrapper);
+            scrollToBottom();
+            return id;
+        }
+
+        function appendError(errorText) {
+            const wrapper = document.createElement('div');
+            wrapper.className = `flex gap-3 max-w-[85%] mx-auto mt-2`;
+            wrapper.innerHTML = `
+                <div class="bg-red-50 text-red-600 p-3 rounded-xl shadow-sm text-xs border border-red-100 flex items-center gap-2">
+                    <i class="ph-fill ph-warning-circle text-lg"></i>
+                    <span>${escapeHTML(errorText)}</span>
+                </div>
+            `;
+            chatWindow.appendChild(wrapper);
+            scrollToBottom();
+        }
+
+        chatForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const text = messageInput.value.trim();
+            if (!text) return;
+
+            // 1. show user Message
+            appendMessage(text, 'user');
+            messageInput.value = '';
+            messageInput.style.height = 'auto'; 
+            
+            // 2. disable button and show typing indicator
+            submitBtn.disabled = true;
+            messageInput.disabled = true;
+            const typingId = appendTypingIndicator();
+
+            // 3. send to backend through the API
+            try {
+                const response = await fetch('/api/chat/message', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sessionId, message: text })
+                });
+
+                const data = await response.json();
+                
+                document.getElementById(typingId).remove(); // remove Indicator 
+
+                if (!response.ok) {
+                    appendError(data.error || "Their is something wrong.");
+                } else {
+                    if (!sessionId && data.sessionId) {
+                        sessionId = data.sessionId;
+                        localStorage.setItem('gadgethub_session_id', sessionId);
+                    }
+                    appendMessage(data.reply, 'ai');
+                }
+            } catch (err) {
+                document.getElementById(typingId).remove();
+                appendError("Network error. unable to connect to the server.");
+            } finally {
+                // 4. make everything normal
+                submitBtn.disabled = false;
+                messageInput.disabled = false;
+                messageInput.focus();
+            }
+        });
+
+        function clearSession() {
+            if(confirm('Do you really want to clear the conversation?')) {
+                localStorage.removeItem('gadgethub_session_id');
+                window.location.reload();
+            }
+        }
+
+        function scrollToBottom() {
+            chatWindow.scrollTo({
+                top: chatWindow.scrollHeight,
+                behavior: 'smooth'
+            });
+        }
+
+        function escapeHTML(str) {
+            return str.replace(/[&<>'"]/g, 
+                tag => ({
+                    '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+                }[tag])
+            );
+        }
+    </script>
+</body>
+</html>
