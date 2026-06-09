@@ -10,6 +10,10 @@ This repository contains the take-home assignment for the **Spur Founding Full-S
 
 ---
 
+## How to test online? ##
+This application is live on render.com, we can test this using the following link
+https://gadgethub-ai-agent.onrender.com/
+
 ## How to Run Locally
 
 Follow these steps to get the project up and running on your local machine:
